@@ -1,6 +1,6 @@
 {
   "name": "dsh-siyuan-panel",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "思源笔记 × DSH：宿主侧托管 SiYuan 内核 / 进化同步 / SSH 隧道，浏览器侧在侧边栏提供笔记入口、在主区域提供笔记面板。",

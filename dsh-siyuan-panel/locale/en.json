@@ -1,13 +1,14 @@
 {
   "meta": {
     "title": "SiYuan Notes",
-    "description": "Hosts the local SiYuan kernel, evolution sync and SSH tunnel, and embeds the SiYuan UI in the Web main area. In SiYuan, \"@ 交给 AI 阅读\" places a document/block reference into the current session composer for you to confirm and send. Switching back to the conversation reloads the notes panel; a reachable local or configured kernel is required."
+    "description": "Hosts the local SiYuan kernel, evolution sync and SSH tunnel, and embeds the SiYuan UI in the Web main area. In SiYuan, \"@ 交给 AI 阅读\" places a document/block reference into the current session composer for you to confirm and send. Switching back to the conversation only hides the panel without reloading it; a reachable local or configured kernel is required."
   },
   "navTitle": "SiYuan Notes",
   "reload": "Reload the SiYuan UI",
   "kernelChecking": "Checking…",
   "kernelUp": "Kernel online",
   "kernelDown": "Kernel offline",
+  "checkingHint": "Checking whether the SiYuan kernel is reachable…",
   "offlineHint": "No SiYuan kernel is reachable. Start it or check kernelUrl / kernelExe in the plugin config.",
   "degraded": "Lost connection to the kernel — retrying…",
   "retry": "Retry",

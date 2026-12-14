@@ -9,11 +9,12 @@
 //   * everything this plugin touches lives inside apply — the stylesheet,
 //     the message listener, the slot registrations — and each is returned as
 //     a disposer through ctx.effect, so uninstalling leaves nothing behind;
-//   * the panel is registered under `main` keyed by PANEL_ID, and the sidebar
-//     entry carries the same id so the layout selects the matching cell;
-//   * the `main` slot renders only the selected key, so the notes panel is
-//     unmounted whenever another panel (the conversation) is selected. Its
-//     state is therefore kernel-side; the iframe reloads when reopened;
+//   * the `main` slot renders only the selected key, so its occupant is
+//     unmounted whenever another panel is selected. That occupant is therefore
+//     only a measured placeholder; the persistent SiYuan iframe lives in a
+//     root-scoped `shell.overlay` entry, which the shell renders independently
+//     of the selected main panel. A small store links the two: the placeholder
+//     toggles visibility and reports its box, and the overlay layer follows it;
 //   * the `@` document handoff does NOT look for the host composer in the
 //     DOM. It queues the prompt, switches back to the conversation through
 //     the `layout` service, and a bridge registered in
@@ -27,6 +28,7 @@ window.__ModuleLoader__.load({
 		var exports = module.exports;
 		const React = require("react");
 		const e = React.createElement;
+		const useLayoutEffect = typeof React.useLayoutEffect === "function" ? React.useLayoutEffect : React.useEffect;
 
 		// ── SiYuan kernel target ─────────────────────────────────────────────
 		// The panel is served by the kernel, so the target is the page host
@@ -93,6 +95,7 @@ window.__ModuleLoader__.load({
 			kernelChecking: "检测中",
 			kernelUp: "内核在线",
 			kernelDown: "内核未运行",
+			checkingHint: "正在检测思源内核是否可用…",
 			offlineHint: "未找到可用的思源内核。请确认内核已启动，或检查插件配置中的 kernelUrl / kernelExe。",
 			degraded: "内核连接中断，正在重试…",
 			retry: "重试",
@@ -112,6 +115,7 @@ window.__ModuleLoader__.load({
 			kernelChecking: "Checking…",
 			kernelUp: "Kernel online",
 			kernelDown: "Kernel offline",
+			checkingHint: "Checking whether the SiYuan kernel is reachable…",
 			offlineHint: "No SiYuan kernel is reachable. Start it or check kernelUrl / kernelExe in the plugin config.",
 			degraded: "Lost connection to the kernel — retrying…",
 			retry: "Retry",
@@ -143,6 +147,9 @@ window.__ModuleLoader__.load({
 
 		const css = [
 			".syp-pane{display:flex;flex-direction:column;height:100%;min-height:0;background:" + SURFACE + ";color:" + LABEL + "}",
+			".syp-layer{position:fixed;overflow:hidden;visibility:hidden;pointer-events:none;box-sizing:border-box}",
+			".syp-layer--visible{visibility:visible;pointer-events:auto}",
+			".syp-placeholder{display:block;flex:1 1 auto;align-self:stretch;width:100%;min-height:0;pointer-events:none}",
 			".syp-bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:" + BAR_BG + ";font-size:12px;flex:0 0 auto;border-bottom:1px solid " + LINE + "}",
 			".syp-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-warn-primary, #facc15);transition:background .3s}",
 			".syp-dot.up{background:var(--dsw-alias-state-success-primary, #4ade80)}",
@@ -182,11 +189,111 @@ window.__ModuleLoader__.load({
 			};
 		}
 
-		// The pane itself. The `main` slot is a keyed cell that renders only the
-		// selected key, so this component is mounted exactly while the notes
-		// panel is visible; no private open/closed state is needed.
-		function makePanel() {
-			return function NotesPanel(props) {
+		// ── selection ↔ persistent-layer store ────────────────────────────────
+		// The `main` slot is a keyed cell that renders only the selected key, so
+		// its occupant is destroyed every time the user switches away. The
+		// iframe must NOT share that lifetime: it lives in the root-scoped
+		// `shell.overlay` entry below and this store carries the two facts that
+		// link them — whether the notes cell is selected, and the box it covers.
+		// `activated` latches on the first selection so the iframe is loaded
+		// lazily (not at DSH boot) but never torn down by later switches.
+		function createPanelStore() {
+			let state = { active: false, activated: false, rect: null };
+			const listeners = new Set();
+			const sameRect = (a, b) =>
+				a === b ||
+				(!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+			const emit = () => {
+				for (const listener of Array.from(listeners)) {
+					try {
+						listener();
+					} catch (error) {
+						console.warn("[dsh-siyuan-panel] panel store listener failed:", error);
+					}
+				}
+			};
+			const update = (patch) => {
+				const next = Object.assign({}, state, patch);
+				if (
+					next.active === state.active &&
+					next.activated === state.activated &&
+					sameRect(next.rect, state.rect)
+				) {
+					return;
+				}
+				state = next;
+				emit();
+			};
+			return {
+				subscribe(listener) {
+					listeners.add(listener);
+					return () => listeners.delete(listener);
+				},
+				get() {
+					return state;
+				},
+				show(rect) {
+					update({ active: true, activated: true, rect: rect || state.rect });
+				},
+				measure(rect) {
+					if (rect) update({ rect });
+				},
+				hide() {
+					update({ active: false });
+				},
+			};
+		}
+
+		function readRect(el) {
+			if (!el || typeof el.getBoundingClientRect !== "function") return null;
+			const box = el.getBoundingClientRect();
+			return { left: box.left, top: box.top, width: box.width, height: box.height };
+		}
+
+		// The `main` keyed cell. It renders no UI; it only reports when it is
+		// mounted (the notes panel is selected) and measures the main-area box
+		// the persistent layer has to cover.
+		function makePanel(store) {
+			return function NotesPlaceholder() {
+				const ref = React.useRef(null);
+				useLayoutEffect(() => {
+					const el = ref.current;
+					let alive = true;
+					const sync = () => {
+						if (!alive) return;
+						const box = readRect(el);
+						if (box) store.show(box);
+					};
+					sync();
+					let observer = null;
+					if (el && typeof ResizeObserver === "function") {
+						observer = new ResizeObserver(sync);
+						observer.observe(el);
+					}
+					window.addEventListener("resize", sync);
+					return () => {
+						alive = false;
+						if (observer) observer.disconnect();
+						window.removeEventListener("resize", sync);
+						store.hide();
+					};
+				}, [store]);
+				return e("div", { ref, className: "syp-placeholder", "aria-hidden": "true" });
+			};
+		}
+
+		// Persistent SiYuan host. Registered in the root-scoped `shell.overlay`
+		// list, which is rendered independently of the selected main panel, so
+		// the iframe survives switching to the conversation and back. When the
+		// placeholder unmounts the layer becomes visibility:hidden but stays in
+		// the document — no reload, no SiYuan splash replay — and the geometry
+		// from the placeholder's last box is kept until it mounts again.
+		function makeLayer(store) {
+			return function NotesLayer(props) {
+				const snapshot = React.useSyncExternalStore(store.subscribe, store.get, store.get);
+				const visible = snapshot.active;
+				const activated = snapshot.activated;
+				const rect = snapshot.rect;
 				const base = kernelBase(props);
 				const ui = panelUiUrl(props);
 				const versionUrl = base + "api/system/version";
@@ -196,8 +303,11 @@ window.__ModuleLoader__.load({
 				const statusRef = React.useRef("checking");
 				const failuresRef = React.useRef(0);
 				const aliveRef = React.useRef(true);
+				const layerRef = React.useRef(null);
+				const frameElRef = React.useRef(null);
 
 				const setFrame = React.useCallback((el) => {
+					frameElRef.current = el || null;
 					notesFrameWindow = el && el.contentWindow ? el.contentWindow : null;
 				}, []);
 
@@ -248,76 +358,146 @@ window.__ModuleLoader__.load({
 				}, [versionUrl]);
 
 				React.useEffect(() => {
-					aliveRef.current = true;
-					ping();
-					const iv = setInterval(ping, 30000);
-					return () => {
+					if (!visible) {
 						aliveRef.current = false;
-						clearInterval(iv);
+						return undefined;
+					}
+					aliveRef.current = true;
+					let stopped = false;
+					let timer = null;
+					// Probe immediately on every reveal, then keep polling only
+					// while the layer is on screen: a 30s heartbeat once healthy,
+					// and a short retry while the host is still bringing the
+					// kernel up, so a stale offline card never waits half a
+					// minute for the next tick.
+					const tick = () => {
+						if (stopped) return;
+						Promise.resolve(ping()).finally(() => {
+							if (stopped) return;
+							timer = setTimeout(tick, statusRef.current === "up" ? 30000 : 2500);
+						});
 					};
-				}, [ping]);
+					tick();
+					return () => {
+						stopped = true;
+						aliveRef.current = false;
+						if (timer) clearTimeout(timer);
+					};
+				}, [visible, ping]);
+
+				// A visibility:hidden iframe is still focusable if it was the
+				// active element when the user switched away, so make the layer
+				// inert and release focus on hide.
+				useLayoutEffect(() => {
+					const el = layerRef.current;
+					if (!el) return;
+					try {
+						el.inert = !visible;
+					} catch { /* older engines: visibility:hidden still applies */ }
+					if (!visible) {
+						const frame = frameElRef.current;
+						if (frame && document.activeElement === frame && typeof frame.blur === "function") {
+							try {
+								frame.blur();
+							} catch { /* ignore */ }
+						}
+					}
+				}, [visible]);
 
 				const statusKey = status === "up" ? "kernelUp" : status === "bad" ? "kernelDown" : "kernelChecking";
+				const hostHint = status === "checking" ? t("checkingHint") : t("offlineHint");
+				// DSH's column resize handles are 8px wide, centered on the
+				// border between columns (4px inside the main panel). Inset the
+				// layer by 4px on both sides so the handles stay grabbable.
+				const box = rect
+					? {
+							left: rect.left + 4,
+							top: rect.top,
+							width: Math.max(0, rect.width - 8),
+							height: Math.max(0, rect.height),
+						}
+					: null;
+				const layerStyle = box
+					? {
+							left: box.left + "px",
+							top: box.top + "px",
+							width: box.width + "px",
+							height: box.height + "px",
+						}
+					: { left: "0px", top: "0px", width: "0px", height: "0px" };
 				return e(
-					"section",
-					{ className: "syp-pane", "aria-label": t("navTitle") },
+					"div",
+					{
+						ref: layerRef,
+						className: "syp-layer" + (visible ? " syp-layer--visible" : ""),
+						style: layerStyle,
+						"aria-hidden": visible ? undefined : "true",
+					},
 					e(
-						"header",
-						{ className: "syp-bar" },
-						e("span", { className: "syp-dot " + (status === "up" ? "up" : status === "bad" ? "bad" : ""), "aria-hidden": "true" }),
-						e("strong", { style: { fontSize: 12.5 } }, t("navTitle")),
-						e("span", { className: "syp-status", role: "status", "aria-live": "polite" }, t(statusKey)),
-						e("div", { className: "syp-grow" }),
-						status === "up" &&
-							e(
-								"button",
-								{
-									type: "button",
-									className: "syp-btn",
-									title: t("reload"),
-									"aria-label": t("reload"),
-									onClick: () => setFrameSrc(cacheBusted(ui)),
-								},
-								"⟳",
-							),
-					),
-					e(
-						"div",
-						{ className: "syp-body" },
-						status === "up"
-							? e("iframe", {
-									ref: setFrame,
-									className: "syp-frame",
-									src: frameSrc,
-									title: t("navTitle"),
-									allow: "clipboard-read; clipboard-write; fullscreen",
-								})
-							: e(
-									"div",
-									{ className: "syp-host" },
-									e(
-										"div",
-										{ className: "syp-host-card" },
-										e("p", { className: "syp-host-title" }, t(statusKey)),
-										e("p", { className: "syp-host-hint" }, t("offlineHint")),
-										e("p", { className: "syp-host-url" }, base),
-										e("button", { type: "button", className: "syp-btn", onClick: ping }, t("retry")),
-									),
-								),
-						degraded &&
+						"section",
+						{ className: "syp-pane", "aria-label": t("navTitle") },
+						e(
+							"header",
+							{ className: "syp-bar" },
+							e("span", { className: "syp-dot " + (status === "up" ? "up" : status === "bad" ? "bad" : ""), "aria-hidden": "true" }),
+							e("strong", { style: { fontSize: 12.5 } }, t("navTitle")),
+							e("span", { className: "syp-status", role: "status", "aria-live": "polite" }, t(statusKey)),
+							e("div", { className: "syp-grow" }),
 							status === "up" &&
-							e("div", { className: "syp-banner", role: "status", "aria-live": "polite" }, t("degraded")),
+								e(
+									"button",
+									{
+										type: "button",
+										className: "syp-btn",
+										title: t("reload"),
+										"aria-label": t("reload"),
+										onClick: () => setFrameSrc(cacheBusted(ui)),
+									},
+									"⟳",
+								),
+						),
+						e(
+							"div",
+							{ className: "syp-body" },
+							status === "up"
+								? activated
+									? e("iframe", {
+											ref: setFrame,
+											className: "syp-frame",
+											src: frameSrc,
+											title: t("navTitle"),
+											allow: "clipboard-read; clipboard-write; fullscreen",
+										})
+									: null
+								: e(
+										"div",
+										{ className: "syp-host" },
+										e(
+											"div",
+											{ className: "syp-host-card" },
+											e("p", { className: "syp-host-title" }, t(statusKey)),
+											e("p", { className: "syp-host-hint" }, hostHint),
+											e("p", { className: "syp-host-url" }, base),
+											status === "bad" &&
+												e("button", { type: "button", className: "syp-btn", onClick: ping }, t("retry")),
+										),
+									),
+							degraded &&
+								status === "up" &&
+								e("div", { className: "syp-banner", role: "status", "aria-live": "polite" }, t("degraded")),
+						),
 					),
 				);
 			};
 		}
 
 		// ── @-document handoff queue ─────────────────────────────────────────
-		// The SiYuan side posts a message while its iframe (i.e. the notes
-		// panel) is mounted. The conversation composer is NOT mounted then:
-		// `main` is a keyed slot showing the notes panel instead. So the handler
-		// only queues the prompt and switches to the conversation; the composer
-		// bridge below consumes the queue after `layout.selectPanel(null)`.
+		// The SiYuan side posts a message while its layer is on screen. The
+		// conversation composer is NOT mounted then: `main` is a keyed slot
+		// showing the notes placeholder instead. So the handler only queues the
+		// prompt and switches to the conversation; the composer bridge below
+		// consumes the queue after `layout.selectPanel(null)`. The persistent
+		// iframe stays alive (hidden) while the bridge drains the queue.
 		const atQueue = { text: "", listeners: new Set() };
 
 		function enqueueAt(text) {
@@ -497,9 +677,10 @@ window.__ModuleLoader__.load({
 
 		const inject = ["slots", "locale", "layout"];
 
-		// "sidebar.panellist" and "main" are child slots: their parents declare
-		// them in a children table that may not be on the ledger yet when this
-		// entry applies. A direct register() would throw
+		// "sidebar.panellist", "main", "shell.overlay" and
+		// "conversation.composer.dock" are slots whose parents declare them in a
+		// children table that may not be on the ledger yet when this entry
+		// applies. A direct register() would throw
 		//   slot "<key>" is not declared (a parent entry children table must declare it)
 		// and kill the entry, so registration waits on slots.inject, which runs
 		// the callback immediately when the declaration already exists and
@@ -559,6 +740,7 @@ window.__ModuleLoader__.load({
 				uiPath: cfg.uiPath,
 			});
 			PANEL_PROPS = panelProps();
+			const panelStore = createPanelStore();
 
 			ctx.effect(
 				() =>
@@ -574,9 +756,18 @@ window.__ModuleLoader__.load({
 					bindSlot(
 						slots,
 						{ name: "main", key: PANEL_ID, locale: NS, inject: panelProps },
-						makePanel(),
+						makePanel(panelStore),
 					),
-				"siyuan-notes: panel",
+				"siyuan-notes: selection placeholder",
+			);
+			ctx.effect(
+				() =>
+					bindSlot(
+						slots,
+						{ name: "shell.overlay", id: "siyuan-notes-host", order: -100, inject: panelProps },
+						makeLayer(panelStore),
+					),
+				"siyuan-notes: persistent frame host",
 			);
 			ctx.effect(
 				() =>
