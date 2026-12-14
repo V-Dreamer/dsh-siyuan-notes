@@ -1,0 +1,22 @@
+{
+  "name": "siyuan-at-ai",
+  "author": "DSH Agent",
+  "url": "",
+  "version": "0.1.1",
+  "minAppVersion": "3.0.0",
+  "backends": ["all"],
+  "frontends": ["all"],
+  "displayName": {
+    "zh_CN": "文档 @ 给 AI",
+    "en_US": "Document @ AI"
+  },
+  "description": {
+    "zh_CN": "在文档树/块标上选择「@ 交给 AI 阅读」：把该文档/块的引用（id/路径/标题，多选合并为一条）交给父窗口中的 DSH 会话；DSH 会切回会话并填入输入框，检查后由用户按 Enter 确认发送。",
+    "en_US": "Right-click a document or block and choose '@ 交给 AI 阅读' to pass its reference (id/path/title; multiple selections are sent as one message) to the parent DSH session. DSH switches back to the conversation and fills the composer; review it and press Enter to send."
+  },
+  "readme": {
+    "zh_CN": "README_zh_CN.md",
+    "en_US": "README.md"
+  },
+  "keywords": ["@", "at", "AI", "阅读", "交个AI", "发送给AI"]
+}

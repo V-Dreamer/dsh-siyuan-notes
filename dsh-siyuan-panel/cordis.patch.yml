@@ -1,0 +1,48 @@
+# dsh-siyuan-panel — bundle layer (portable defaults).
+#
+# The row inserts the plugin into the DSH loader. Machine-specific values
+# (kernel paths, workspace, sync script, SSH tunnel) are intentionally empty or
+# disabled here. Override them in your profile's user-layer cordis.patch.yml
+# with an entry carrying the same id (`dsh-siyuan-notes`), or edit this file
+# locally without committing your paths/keys.
+#
+# Every key under `config` belongs to the plugin's Config schema (index.js).
+- insert:
+    - id: dsh-siyuan-notes
+      name: dsh-siyuan-panel
+      config:
+        # SiYuan kernel executable (absolute path). Leave empty to only reuse
+        # an already running kernel at kernelUrl.
+        kernelExe: ''
+        # Kernel resource directory (--wd), e.g. <SiYuan>/resources.
+        kernelWorkingDir: ''
+        # Optional log file for the kernel process (parent directory must exist).
+        kernelLogFile: ''
+        # SiYuan workspace (-w).
+        workspace: ''
+        lang: zh-CN
+        # --readonly is a string flag on the kernel; the plugin sends
+        # --readonly=true only when this is true.
+        readonly: false
+        # Health probe: POST <kernelUrl>/api/system/version, and iframe base.
+        kernelUrl: 'http://127.0.0.1:6806'
+        # Set when the DSH page is opened from another host; {host} is replaced
+        # with the page hostname. Empty falls back to http://{host}:8443/siyuan/.
+        remoteKernelUrl: ''
+        kernelUiPath: 'stage/build/desktop/'
+        # Optional evolution sync script: `node <script> --once` at start and
+        # then every syncIntervalMs. Empty disables it.
+        syncScript: ''
+        syncIntervalMs: 300000
+        # Optional SSH tunnel. Disabled by default.
+        tunnel:
+          enabled: false
+          host: ''
+          port: 22
+          user: ''
+          forwards:
+            - '9000:127.0.0.1:9000'
+            - '22001:127.0.0.1:22000'
+          initialDelayMs: 5000
+          maxDelayMs: 60000
+          sshExe: ssh

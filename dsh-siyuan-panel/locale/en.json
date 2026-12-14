@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "title": "SiYuan Notes",
+    "description": "Hosts the local SiYuan kernel, evolution sync and SSH tunnel, and embeds the SiYuan UI in the Web main area. In SiYuan, \"@ 交给 AI 阅读\" places a document/block reference into the current session composer for you to confirm and send. Switching back to the conversation reloads the notes panel; a reachable local or configured kernel is required."
+  },
+  "navTitle": "SiYuan Notes",
+  "reload": "Reload the SiYuan UI",
+  "kernelChecking": "Checking…",
+  "kernelUp": "Kernel online",
+  "kernelDown": "Kernel offline",
+  "offlineHint": "No SiYuan kernel is reachable. Start it or check kernelUrl / kernelExe in the plugin config.",
+  "degraded": "Lost connection to the kernel — retrying…",
+  "retry": "Retry",
+  "atDoc": "document",
+  "atBlock": "block",
+  "atRead": "@Read \"{title}\" ({kind})",
+  "atPath": "path: {path}",
+  "atId": "id: {id}",
+  "atAsk": "Read the SiYuan {kind} above and summarise the key points concisely. Use siyuan-notes with id={id} when you need the original text.",
+  "atAskMany": "Read the SiYuan items above and summarise each one concisely. Use siyuan-notes with these ids when you need the original text: {ids}.",
+  "atInserted": "Inserted the SiYuan reference — review it and press Enter to send",
+  "atNoComposer": "Could not insert into the composer — copied to the clipboard"
+}

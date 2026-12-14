@@ -1,0 +1,41 @@
+{
+  "name": "dsh-siyuan-panel",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "思源笔记 × DSH：宿主侧托管 SiYuan 内核 / 进化同步 / SSH 隧道，浏览器侧在侧边栏提供笔记入口、在主区域提供笔记面板。",
+  "main": "./index.js",
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "scripts": {
+    "test": "node scripts/smoke-client.cjs && node --test scripts/test-host.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}
